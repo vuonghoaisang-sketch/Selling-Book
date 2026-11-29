@@ -30,6 +30,51 @@ def admin_to_dict(admin: Admin) -> dict:
     }
 
 
+VALID_ORDER_STATUSES = ("pending", "confirmed", "shipping", "delivered", "cancelled")
+
+ALLOWED_STATUS_TRANSITIONS = {
+    "pending": {"confirmed", "cancelled"},
+    "confirmed": {"shipping", "cancelled"},
+    "shipping": {"delivered"},
+    "delivered": set(),
+    "cancelled": set(),
+}
+
+
+def order_summary_to_dict(order: Order) -> dict:
+    """Chuyển thông tin tóm tắt của Order thành dict cho danh sách đơn hàng Admin."""
+    return {
+        "id": order.id,
+        "customer_name": order.customer_name,
+        "customer_phone": order.customer_phone,
+        "customer_address": order.customer_address,
+        "status": order.status,
+        "total_amount": order.total_amount,
+    }
+
+
+def order_item_to_dict(item: OrderItem) -> dict:
+    """Chuyển một dòng sản phẩm trong đơn hàng thành dict (tính subtotal từ DB)."""
+    return {
+        "id": item.id,
+        "book_id": item.book_id,
+        "title": item.book.title,
+        "author": item.book.author,
+        "quantity": item.quantity,
+        "unit_price": item.unit_price,
+        "subtotal": item.quantity * item.unit_price,
+    }
+
+
+def order_detail_to_dict(order: Order) -> dict:
+    """Chuyển chi tiết Order kèm danh sách sản phẩm thành dict."""
+    sorted_items = sorted(order.items, key=lambda item: item.id)
+    return {
+        **order_summary_to_dict(order),
+        "items": [order_item_to_dict(item) for item in sorted_items],
+    }
+
+
 MAX_INT = 2147483647  # Giá trị lớn nhất của cột Integer trong PostgreSQL
 
 
@@ -454,6 +499,109 @@ def create_app(session_factory=None) -> Flask:
                 "items": response_items,
             },
         }), 201
+
+    @app.route("/api/admin/orders", methods=["GET"])
+    def admin_list_orders():
+        """API Admin: lấy danh sách tất cả đơn hàng, sắp xếp theo ID giảm dần."""
+        with session_factory() as db_session:
+            error = check_admin(db_session)
+            if error is not None:
+                return error
+
+            orders = db_session.scalars(select(Order).order_by(Order.id.desc())).all()
+            return jsonify({
+                "orders": [order_summary_to_dict(order) for order in orders]
+            }), 200
+
+    @app.route("/api/admin/orders/<int:order_id>", methods=["GET"])
+    def admin_get_order(order_id):
+        """API Admin: xem chi tiết đơn hàng kèm danh sách sản phẩm."""
+        with session_factory() as db_session:
+            error = check_admin(db_session)
+            if error is not None:
+                return error
+
+            order = db_session.get(Order, order_id)
+            if order is None:
+                return jsonify({"error": "Order not found"}), 404
+
+            return jsonify({"order": order_detail_to_dict(order)}), 200
+
+    @app.route("/api/admin/orders/<int:order_id>/status", methods=["PATCH"])
+    def admin_update_order_status(order_id):
+        """API Admin: cập nhật trạng thái đơn hàng và hoàn kho khi hủy đơn."""
+        with session_factory() as db_session:
+            error = check_admin(db_session)
+            if error is not None:
+                return error
+
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({"error": "Request body must be a JSON object"}), 400
+
+            raw_status = data.get("status")
+            if not isinstance(raw_status, str) or not raw_status.strip():
+                return jsonify({"error": "status is required"}), 400
+
+            new_status = raw_status.strip()
+            if new_status not in VALID_ORDER_STATUSES:
+                return jsonify({"error": f"Unsupported order status: {new_status}"}), 400
+
+            try:
+                order = db_session.scalars(
+                    select(Order)
+                    .where(Order.id == order_id)
+                    .with_for_update()
+                ).first()
+
+                if order is None:
+                    db_session.rollback()
+                    return jsonify({"error": "Order not found"}), 404
+
+                if order.status == new_status:
+                    db_session.rollback()
+                    return jsonify({
+                        "message": "Order status unchanged",
+                        "order": order_summary_to_dict(order),
+                    }), 200
+
+                allowed = ALLOWED_STATUS_TRANSITIONS.get(order.status, set())
+                if new_status not in allowed:
+                    db_session.rollback()
+                    return jsonify({
+                        "error": f"Cannot transition order from '{order.status}' to '{new_status}'"
+                    }), 409
+
+                if new_status == "cancelled":
+                    order_items = db_session.scalars(
+                        select(OrderItem)
+                        .where(OrderItem.order_id == order.id)
+                        .order_by(OrderItem.book_id)
+                    ).all()
+                    book_ids = sorted({item.book_id for item in order_items})
+                    if book_ids:
+                        books = db_session.scalars(
+                            select(Book)
+                            .where(Book.id.in_(book_ids))
+                            .order_by(Book.id)
+                            .with_for_update()
+                        ).all()
+                        books_by_id = {book.id: book for book in books}
+                        for item in order_items:
+                            book = books_by_id.get(item.book_id)
+                            if book is not None:
+                                book.stock += item.quantity
+
+                order.status = new_status
+                db_session.commit()
+                db_session.refresh(order)
+                return jsonify({
+                    "message": "Order status updated",
+                    "order": order_summary_to_dict(order),
+                }), 200
+            except Exception:
+                db_session.rollback()
+                return jsonify({"error": "Failed to update order status"}), 500
 
     return app
 
