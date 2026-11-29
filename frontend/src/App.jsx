@@ -8,6 +8,7 @@ import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
 import AdminLogin from './pages/AdminLogin'
 import AdminDashboard from './pages/AdminDashboard'
+import AdminOrders from './pages/AdminOrders'
 import { getCurrentAdmin } from './api/auth'
 import {
   addToCart,
@@ -27,6 +28,8 @@ function App() {
   const [admin, setAdmin] = useState(null)
   // authLoading tránh hiện thoáng qua trang đăng nhập khi đang kiểm tra session
   const [authLoading, setAuthLoading] = useState(true)
+  // adminTab nhớ tab đang xem trong khu Admin: 'books' hoặc 'orders' (BS-18)
+  const [adminTab, setAdminTab] = useState('books')
   // cart là giỏ hàng, đọc từ localStorage khi ứng dụng tải lên
   const [cart, setCart] = useState(loadCart)
   // notice là thông báo ngắn khi thêm sách vào giỏ: { type, text } hoặc null
@@ -119,8 +122,33 @@ function App() {
       )
     }
 
+    // (BS-18) Admin đã đăng nhập: có 2 tab Quản lý sách và Quản lý đơn hàng
     if (admin) {
-      return <AdminDashboard admin={admin} onLogout={handleLogout} />
+      return (
+        <>
+          <div className="container admin-tabs">
+            <button
+              type="button"
+              className={adminTab === 'books' ? 'admin-tab active' : 'admin-tab'}
+              onClick={() => setAdminTab('books')}
+            >
+              Quản lý sách
+            </button>
+            <button
+              type="button"
+              className={adminTab === 'orders' ? 'admin-tab active' : 'admin-tab'}
+              onClick={() => setAdminTab('orders')}
+            >
+              Quản lý đơn hàng
+            </button>
+          </div>
+          {adminTab === 'books' ? (
+            <AdminDashboard admin={admin} onLogout={handleLogout} />
+          ) : (
+            <AdminOrders onLogout={handleLogout} />
+          )}
+        </>
+      )
     }
 
     return <AdminLogin onLoginSuccess={handleLoginSuccess} />
