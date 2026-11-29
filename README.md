@@ -184,3 +184,89 @@ Bộ test bao gồm các test case kiểm tra mã HTTP, định dạng JSON và 
 - Nếu ở các task sau có thêm cột hoặc thay đổi model, chạy lệnh sau để sinh file migration mới: `python -m alembic revision --autogenerate -m "mo_ta_thay_doi"`
 
 - Sau đó kiểm tra lại file vừa sinh ra trong thư mục `alembic/versions/` và chạy `python -m alembic upgrade head` để cập nhật vào database.
+
+---
+
+## API quản lý đơn hàng dành cho Admin (BS-17)
+
+Tất cả các endpoint dưới đây đều **bắt buộc đã đăng nhập Admin** qua Flask Session (`POST /api/auth/login`). Nếu chưa đăng nhập hoặc phiên không hợp lệ, API trả về HTTP `401` (`{"error": "Unauthorized"}`).
+
+### 1. Danh sách đơn hàng
+- **Endpoint:** `GET /api/admin/orders`
+- **Mô tả:** Lấy toàn bộ đơn hàng, sắp xếp theo `id` giảm dần (đơn mới nhất lên đầu).
+- **Response mẫu (`200 OK`):**
+  ```json
+  {
+    "orders": [
+      {
+        "id": 2,
+        "customer_name": "Nguyễn Văn A",
+        "customer_phone": "0901234567",
+        "customer_address": "123 Đường ABC",
+        "status": "pending",
+        "total_amount": 100000
+      }
+    ]
+  }
+  ```
+
+### 2. Chi tiết đơn hàng
+- **Endpoint:** `GET /api/admin/orders/<order_id>`
+- **Mô tả:** Xem chi tiết thông tin khách hàng, tổng tiền và danh sách sản phẩm (`subtotal` tính từ `quantity * unit_price`). Trả về `404` nếu không tìm thấy đơn.
+- **Response mẫu (`200 OK`):**
+  ```json
+  {
+    "order": {
+      "id": 2,
+      "customer_name": "Nguyễn Văn A",
+      "customer_phone": "0901234567",
+      "customer_address": "123 Đường ABC",
+      "status": "pending",
+      "total_amount": 100000,
+      "items": [
+        {
+          "id": 5,
+          "book_id": 1,
+          "title": "Dế Mèn Phiêu Lưu Ký",
+          "author": "Tô Hoài",
+          "quantity": 2,
+          "unit_price": 50000,
+          "subtotal": 100000
+        }
+      ]
+    }
+  }
+  ```
+
+### 3. Cập nhật trạng thái đơn hàng
+- **Endpoint:** `PATCH /api/admin/orders/<order_id>/status`
+- **Request mẫu:**
+  ```json
+  {
+    "status": "confirmed"
+  }
+  ```
+- **Response mẫu (`200 OK`):**
+  ```json
+  {
+    "message": "Order status updated",
+    "order": {
+      "id": 2,
+      "customer_name": "Nguyễn Văn A",
+      "customer_phone": "0901234567",
+      "customer_address": "123 Đường ABC",
+      "status": "confirmed",
+      "total_amount": 100000
+    }
+  }
+  ```
+- **Các trạng thái hỗ trợ:** `pending`, `confirmed`, `shipping`, `delivered`, `cancelled`.
+- **Quy tắc chuyển trạng thái:**
+  - `pending` → `confirmed` hoặc `cancelled`
+  - `confirmed` → `shipping` hoặc `cancelled`
+  - `shipping` → `delivered`
+  - `delivered` và `cancelled` là trạng thái kết thúc (không chuyển sang trạng thái khác được nữa; gửi lại đúng trạng thái hiện tại sẽ trả về `200` no-op).
+  - Chuyển sai quy tắc trả về HTTP `409`; sai kiểu hoặc thiếu/sai tên trạng thái trả về HTTP `400`.
+- **Quy tắc hoàn kho khi hủy đơn:**
+  - Khi chuyển từ `pending` hoặc `confirmed` sang `cancelled`, hệ thống cộng lại `quantity` của từng `OrderItem` vào `Book.stock` trong cùng một transaction với việc cập nhật `Order.status`.
+  - Gửi lại `cancelled` cho đơn đã hủy không hoàn kho lần thứ hai; không cho phép hủy đơn đang `shipping` hoặc đã `delivered`.
