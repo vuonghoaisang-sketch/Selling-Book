@@ -13,7 +13,7 @@ Người thực hiện: Nhân (ThienNhan88) | Reviewer: Sang | Branch: test/bs-1
 | A. Khách hàng | Đạt (A5 chưa test; A9 giao diện chỉ test qua API) |
 | B. Giỏ hàng | Đạt toàn bộ |
 | C. Đặt hàng | Đạt; có 1 lỗi hiển thị (mục 4) |
-| D. Admin | Đạt; D6, D7, D18 chưa xác nhận chi tiết |
+| D. Admin | Đạt toàn bộ (D19 ghi nhận thiếu nút Đăng xuất ở tab đơn hàng) |
 | E. Giao diện | Đạt một phần; có 1 lỗi tràn nội dung |
 
 ## 3. Kết quả chi tiết
@@ -35,9 +35,11 @@ Người thực hiện: Nhân (ThienNhan88) | Reviewer: Sang | Branch: test/bs-1
 ### D. Admin
 - D1, D2, D3, D4, D5, D8: ĐẠT.
 - D9, D10, D11: ĐẠT theo xác nhận. D12, D13: ĐẠT (xóa thành công; sách đã có trong đơn báo không thể xóa).
-- D14, D15, D16, D17: ĐẠT. D17: tồn kho Đắc Nhân Tâm tăng 23 → 24 sau khi hủy đơn.
+- D14, D15, D16, D17, D18: ĐẠT. D17: tồn kho Đắc Nhân Tâm tăng 23 → 24 sau khi hủy đơn.
 - D19: GHI NHẬN: tab Quản lý đơn hàng không có nút Đăng xuất.
-- D6, D7, D18: CHƯA XÁC NHẬN chi tiết.
+- D6: ĐẠT. F5 quay về Trang chủ (không có router), bấm Quản trị vẫn vào thẳng khu quản lý nhờ session cookie.
+- D7: ĐẠT (theo xác nhận của người test). Đăng xuất về form đăng nhập, vào lại phải đăng nhập.
+- D18: ĐẠT. Đơn Đã giao (#8) và Đã hủy (#7) không còn nút chuyển trạng thái, hiện dòng 'Đơn hàng đã ở trạng thái kết thúc, không thể thay đổi.' (images/D18-da-giao.jpg, images/D18-da-huy.jpg).
 ### E. Giao diện
 - E4 ở 375px: Trang chủ, Sách, Giỏ hàng, Đặt hàng, Admin sách, Admin đơn hàng: ĐẠT, không tràn ngang; bảng Admin chuyển thành thẻ (E5 một phần).
 - E3: LỖI (mục 4). E6: Console chỉ có 401 của /api/auth/me khi chưa đăng nhập (GHI NHẬN).
